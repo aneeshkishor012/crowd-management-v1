@@ -1,0 +1,97 @@
+
+/*
+ * Crowd Management System
+ * Centralized theme design tokens.
+ *
+ * Light theme is the default.
+ * Dark theme uses a navy blue color palette.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Backgrounds */
+  --app-bg: #F4F6F9;
+  --app-surface: #FFFFFF;
+  --app-surface-muted: #F8FAFC;
+  --app-sidebar: #173C3C;
+
+  /* Text */
+  --app-text: #172033;
+  --app-text-muted: #667085;
+
+  /* Borders and accents */
+  --app-border: #E4E7EC;
+  --app-primary: #009B91;
+  --app-primary-hover: #00877F;
+
+  /* Status colors */
+  --app-success: #16A36A;
+  --app-warning: #E99A20;
+  --app-danger: #D92D20;
+}
+
+/*
+ * Dark Navy Blue Theme
+ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Backgrounds */
+  --app-bg: #0B172A;
+  --app-surface: #13243A;
+  --app-surface-muted: #1A2D45;
+  --app-sidebar: #071426;
+
+  /* Text */
+  --app-text: #F1F5F9;
+  --app-text-muted: #A8B7CC;
+
+  /* Borders and accents */
+  --app-border: #304158;
+  --app-primary: #26B6AA;
+  --app-primary-hover: #35C7BA;
+
+  /* Status colors */
+  --app-success: #34D399;
+  --app-warning: #FBBF24;
+  --app-danger: #F87171;
+}
+
+/*
+ * Expose CSS variables as Tailwind utilities.
+ */
+@theme inline {
+  --color-app-bg: var(--app-bg);
+  --color-app-surface: var(--app-surface);
+  --color-app-surface-muted: var(--app-surface-muted);
+  --color-app-sidebar: var(--app-sidebar);
+
+  --color-app-text: var(--app-text);
+  --color-app-text-muted: var(--app-text-muted);
+
+  --color-app-border: var(--app-border);
+  --color-app-primary: var(--app-primary);
+  --color-app-primary-hover: var(--app-primary-hover);
+
+  --color-app-success: var(--app-success);
+  --color-app-warning: var(--app-warning);
+  --color-app-danger: var(--app-danger);
+}
+
+/* Global application styles */
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--app-bg);
+  color: var(--app-text);
+  font-family: Arial, Helvetica, sans-serif;
+  transition:
+    background-color 200ms ease,
+    color 200ms ease;
+}

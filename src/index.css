@@ -1,0 +1,48 @@
+
+/*
+ * Crowd Management System
+ * Global application stylesheet.
+ *
+ * Theme-specific colors are managed in theme.css.
+ * Tailwind CSS provides utility classes.
+ */
+
+@import "tailwindcss";
+@import "./styles/theme.css";
+
+/* Make Tailwind dark: utilities follow the application's theme toggle. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/*
+ * Global box sizing.
+ */
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    min-height: 100%;
+    font-family: Arial, Helvetica, sans-serif;
+  }
+
+  body {
+    min-width: 320px;
+    min-height: 100vh;
+    margin: 0;
+  }
+
+  #root {
+    width: 100%;
+    min-height: 100vh;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+}
