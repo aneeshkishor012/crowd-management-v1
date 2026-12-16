@@ -1,4 +1,4 @@
-
+const KLOUDSPOT_LOGO_URL = `${import.meta.env.BASE_URL}assets/kloudspot-logo.webp`;
 import {
   Activity,
   ArrowLeftRight,
@@ -82,10 +82,9 @@ export default function Sidebar({
             <>
               {/* Original Kloudspot brand asset */}
               <img
-                src="/assets/kloudspot-logo.webp"
+                src={KLOUDSPOT_LOGO_URL}
                 alt="Kloudspot"
-                className="hidden h-auto max-w-[142px]
-                  object-contain md:block"
+                className="h-auto w-[130px] object-contain"
               />
 
               {/* Compact mark for narrow screens */}
