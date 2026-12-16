@@ -5,7 +5,7 @@ import {
   useLocation,
 } from "react-router";
 
-import { useAuth } from "../contexts/AuthContext";
+import { useAuth } from "../contexts/useAuth";
 
 export default function ProtectedRoute() {
   const { isAuthenticated } = useAuth();

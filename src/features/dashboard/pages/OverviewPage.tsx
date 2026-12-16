@@ -1,9 +1,15 @@
-
 import { useEffect, useState } from "react";
-import { CalendarDays } from "lucide-react";
+import {
+  Activity,
+  CalendarDays,
+  Clock3,
+  Users,
+} from "lucide-react";
 
-import { useAuth } from "../../../contexts/AuthContext";
-import { useSites } from "../../sites/contexts/SitesContext";
+import { useAuth } from "../../../contexts/useAuth";
+import { useLiveOccupancy } from "../../realtime/useLiveOccupancy";
+import { useSocketStatus } from "../../realtime/useSocket";
+import { useSites } from "../../sites/contexts/useSites";
 
 import MetricCard from "../components/MetricCard";
 import OccupancyChart from "../components/OccupancyChart";
@@ -17,7 +23,11 @@ import {
   fetchOccupancy,
 } from "../services/analyticsService";
 
-import { getTodayUtcRange } from "../utils/dateRange";
+import {
+  getTodayUtcRange,
+  getYesterdayUtcRange,
+} from "../utils/dateRange";
+import { compareValues, formatComparison } from "../utils/comparison";
 
 import type {
   DemographicsResponse,
@@ -26,15 +36,16 @@ import type {
   OccupancyResponse,
 } from "../types/analytics";
 
-// Dashboard API response state.
 interface DashboardData {
+  siteId: string | null;
   footfall: FootfallResponse | null;
   dwell: DwellResponse | null;
+  yesterdayFootfall: FootfallResponse | null;
+  yesterdayDwell: DwellResponse | null;
   occupancy: OccupancyResponse | null;
   demographics: DemographicsResponse | null;
 }
 
-// Individual API error state.
 interface DashboardErrors {
   footfall: string | null;
   dwell: string | null;
@@ -43,8 +54,11 @@ interface DashboardErrors {
 }
 
 const EMPTY_DATA: DashboardData = {
+  siteId: null,
   footfall: null,
   dwell: null,
+  yesterdayFootfall: null,
+  yesterdayDwell: null,
   occupancy: null,
   demographics: null,
 };
@@ -56,31 +70,21 @@ const EMPTY_ERRORS: DashboardErrors = {
   demographics: null,
 };
 
-// Format numeric values.
 function formatNumber(value: number): string {
   return new Intl.NumberFormat("en-US").format(value);
 }
 
-// Convert API dwell minutes into HHmin MMsec.
+// The dashboard reference presents dwell time in MM:SS format.
 function formatDwellTime(minutesValue: number): string {
-  const totalSeconds = Math.round(minutesValue * 60);
-
+  const totalSeconds = Math.max(0, Math.round(minutesValue * 60));
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
 
-  return `${String(minutes).padStart(2, "0")}min ${String(
-    seconds,
-  ).padStart(2, "0")}sec`;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-// Extract a useful error message.
-function getErrorMessage(
-  reason: unknown,
-  fallback: string,
-): string {
-  return reason instanceof Error
-    ? reason.message
-    : fallback;
+function getErrorMessage(reason: unknown, fallback: string): string {
+  return reason instanceof Error ? reason.message : fallback;
 }
 
 export default function OverviewPage() {
@@ -95,17 +99,23 @@ export default function OverviewPage() {
   const selectedSiteId = selectedSite?.siteId ?? null;
   const selectedTimeZone = selectedSite?.timezone ?? null;
 
-  const [data, setData] = useState<DashboardData>(
-    EMPTY_DATA,
-  );
+  const [loadedData, setData] = useState<DashboardData>(EMPTY_DATA);
+  const [loadedErrors, setErrors] = useState<DashboardErrors>(EMPTY_ERRORS);
 
-  const [errors, setErrors] = useState<DashboardErrors>(
-    EMPTY_ERRORS,
-  );
+  // Never display analytics belonging to a previously selected site.
+  const isCurrentSite =
+    selectedSiteId !== null && loadedData.siteId === selectedSiteId;
 
-  const [loading, setLoading] = useState(false);
+  const data = isCurrentSite ? loadedData : EMPTY_DATA;
+  const errors = isCurrentSite ? loadedErrors : EMPTY_ERRORS;
 
-  // Load analytics whenever the selected site changes.
+  const liveOccupancy = useLiveOccupancy(selectedSiteId);
+  const socketStatus = useSocketStatus();
+
+  const [requestLoading, setLoading] = useState(false);
+  const loading =
+    requestLoading || (selectedSiteId !== null && !isCurrentSite);
+
   useEffect(() => {
     if (
       !isAuthenticated ||
@@ -113,10 +123,6 @@ export default function OverviewPage() {
       !selectedSiteId ||
       !selectedTimeZone
     ) {
-      setData(EMPTY_DATA);
-      setErrors(EMPTY_ERRORS);
-      setLoading(false);
-
       return;
     }
 
@@ -128,88 +134,80 @@ export default function OverviewPage() {
       setLoading(true);
 
       try {
-        // Use the selected site's timezone for today's range.
-        const { fromUtc, toUtc } = getTodayUtcRange(
-          selectedTimeZone,
-        );
-
+        const todayRange = getTodayUtcRange(selectedTimeZone);
         const request = {
           siteId: selectedSiteId,
-          fromUtc,
-          toUtc,
+          ...todayRange,
         };
 
-        // Fetch all four analytics resources concurrently.
-        // Each request is handled independently.
+        // Compare today's values with yesterday at the same elapsed time.
+        const yesterdayRequest = {
+          siteId: selectedSiteId,
+          ...getYesterdayUtcRange(selectedTimeZone),
+        };
+
         const [
           footfallResult,
           dwellResult,
           occupancyResult,
           demographicsResult,
+          yesterdayFootfallResult,
+          yesterdayDwellResult,
         ] = await Promise.allSettled([
           fetchFootfall(token, request, controller.signal),
           fetchDwell(token, request, controller.signal),
           fetchOccupancy(token, request, controller.signal),
           fetchDemographics(token, request, controller.signal),
+          fetchFootfall(token, yesterdayRequest, controller.signal),
+          fetchDwell(token, yesterdayRequest, controller.signal),
         ] as const);
 
         if (controller.signal.aborted) return;
 
-        // Store successful API responses independently.
         setData({
+          siteId: selectedSiteId,
           footfall:
             footfallResult.status === "fulfilled"
               ? footfallResult.value
               : null,
-
           dwell:
             dwellResult.status === "fulfilled"
               ? dwellResult.value
               : null,
-
           occupancy:
             occupancyResult.status === "fulfilled"
               ? occupancyResult.value
               : null,
-
           demographics:
             demographicsResult.status === "fulfilled"
               ? demographicsResult.value
               : null,
+          yesterdayFootfall:
+            yesterdayFootfallResult.status === "fulfilled"
+              ? yesterdayFootfallResult.value
+              : null,
+          yesterdayDwell:
+            yesterdayDwellResult.status === "fulfilled"
+              ? yesterdayDwellResult.value
+              : null,
         });
 
-        // Store individual API errors.
         setErrors({
           footfall:
             footfallResult.status === "rejected"
-              ? getErrorMessage(
-                  footfallResult.reason,
-                  "Footfall request failed.",
-                )
+              ? getErrorMessage(footfallResult.reason, "Footfall request failed.")
               : null,
-
           dwell:
             dwellResult.status === "rejected"
-              ? getErrorMessage(
-                  dwellResult.reason,
-                  "Dwell request failed.",
-                )
+              ? getErrorMessage(dwellResult.reason, "Dwell request failed.")
               : null,
-
           occupancy:
             occupancyResult.status === "rejected"
-              ? getErrorMessage(
-                  occupancyResult.reason,
-                  "Occupancy request failed.",
-                )
+              ? getErrorMessage(occupancyResult.reason, "Occupancy request failed.")
               : null,
-
           demographics:
             demographicsResult.status === "rejected"
-              ? getErrorMessage(
-                  demographicsResult.reason,
-                  "Demographics request failed.",
-                )
+              ? getErrorMessage(demographicsResult.reason, "Demographics request failed.")
               : null,
         });
       } catch (requestError: unknown) {
@@ -220,6 +218,7 @@ export default function OverviewPage() {
           "Unable to load dashboard data.",
         );
 
+        setData({ ...EMPTY_DATA, siteId: selectedSiteId });
         setErrors({
           footfall: message,
           dwell: message,
@@ -235,18 +234,9 @@ export default function OverviewPage() {
 
     void loadAnalytics();
 
-    // Cancel outdated requests when the selected site changes.
-    return () => {
-      controller.abort();
-    };
-  }, [
-    token,
-    isAuthenticated,
-    selectedSiteId,
-    selectedTimeZone,
-  ]);
+    return () => controller.abort();
+  }, [token, isAuthenticated, selectedSiteId, selectedTimeZone]);
 
-  // KPI values.
   const footfallValue = data.footfall
     ? formatNumber(data.footfall.footfall)
     : "—";
@@ -255,30 +245,57 @@ export default function OverviewPage() {
     ? formatDwellTime(data.dwell.avgDwellMinutes)
     : "—";
 
+  const footfallComparison = compareValues(
+    data.footfall?.footfall,
+    data.yesterdayFootfall?.footfall,
+  );
+
+  const dwellComparison = compareValues(
+    data.dwell?.avgDwellMinutes,
+    data.yesterdayDwell?.avgDwellMinutes,
+  );
+
+  // REST fallback is explicitly labelled as an hourly average; it is not a live socket value.
+  const latestBucket = data.occupancy?.buckets.at(-1) ?? null;
+
+  let liveValue = "—";
+  let liveDescription = "Waiting for live occupancy event";
+
+  if (socketStatus === "connecting") {
+    liveDescription = "Connecting to live feed...";
+  } else if (socketStatus === "reconnecting") {
+    liveDescription = "Reconnecting to live feed...";
+  } else if (socketStatus === "error") {
+    liveDescription = "Live feed connection error";
+  } else if (socketStatus === "disconnected") {
+    liveDescription = "Live feed disconnected";
+  } else if (socketStatus === "not-configured") {
+    liveDescription = "Live feed not configured";
+  }
+
+  if (liveOccupancy.count !== null) {
+    liveValue = formatNumber(liveOccupancy.count);
+    liveDescription = liveOccupancy.updatedAt
+      ? `Live · updated ${new Date(liveOccupancy.updatedAt).toLocaleTimeString()}`
+      : "Live";
+  } else if (latestBucket) {
+    liveValue = formatNumber(Math.round(latestBucket.avg));
+    liveDescription =
+      socketStatus === "connected"
+        ? "Latest hourly average · waiting for live event"
+        : `Latest hourly average · ${liveDescription.toLowerCase()}`;
+  }
+
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      {/* The Overview route owns its scroll area; AppShell stays fixed. */}
+      <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain bg-[#F7F8FA] pr-1 dark:bg-app-bg">
+        <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-3 pb-6">
 
-      {/* =====================================================
-          OVERVIEW SCROLL CONTAINER
-
-          Header and sidebar remain fixed.
-          Only this dashboard content area scrolls.
-      ====================================================== */}
-
-      <div
-        className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain pr-1"
-      >
-
-        <div className="mx-auto w-full max-w-[1600px] space-y-6 pb-6">
-
-          {/* =================================================
-              PAGE HEADING AND DATE
-          ================================================== */}
-
-          <section className="flex flex-wrap items-center justify-between gap-4">
-
+          {/* Page title and date field */}
+          <section className="flex min-h-[44px] shrink-0 flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-xl font-semibold text-app-text">
+              <h1 className="text-[20px] font-medium leading-5 tracking-[0.02em] text-[#1D1D1B] dark:text-app-text">
                 Overview
               </h1>
 
@@ -295,185 +312,145 @@ export default function OverviewPage() {
               )}
             </div>
 
-            {/* Today selector display */}
-            <div className="flex h-[44px] w-[150px] shrink-0 items-center gap-3 rounded-md border border-app-border bg-app-surface px-4 text-sm text-app-text">
-
-              <CalendarDays
-                size={18}
-                strokeWidth={1.6}
-                className="text-app-text-muted"
-              />
-
+            <div className="flex h-10 w-[200px] shrink-0 items-center gap-3 rounded-[4px] border border-[#D2D4D9] bg-white px-4 text-[16px] text-[#1E1E1F] dark:border-app-border dark:bg-app-surface dark:text-app-text">
+              <CalendarDays size={20} strokeWidth={1.6} />
               <span>Today</span>
-
             </div>
-
           </section>
 
-          {/* No selected site */}
           {!isLoadingSites && !siteError && !selectedSite && (
             <div className="rounded-lg border border-app-border bg-app-surface p-8 text-center text-sm text-app-text-muted">
               Select a site from the header to view its analytics.
             </div>
           )}
 
-          {/* =================================================
-              OCCUPANCY SECTION
-          ================================================== */}
-
           {selectedSite && (
-            <section className="space-y-3">
-
-              <h2 className="text-base font-semibold text-app-text">
-                Occupancy
-              </h2>
-
-              {/* KPI CARDS */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-
-                {/* Live Occupancy */}
-                <MetricCard
-                  title="Live Occupancy"
-                  value="—"
-                  description="Waiting for live occupancy event"
-                  trendDirection="up"
-                />
-
-                {/* Today's Footfall */}
-                <MetricCard
-                  title="Today's Footfall"
-                  value={
-                    loading && !data.footfall
-                      ? "..."
-                      : footfallValue
-                  }
-                  description={
-                    errors.footfall
-                      ? "Footfall data unavailable"
-                      : "Recorded footfall today"
-                  }
-                  trendDirection="down"
-                />
-
-                {/* Average Dwell Time */}
-                <MetricCard
-                  title="Avg Dwell Time"
-                  value={
-                    loading && !data.dwell
-                      ? "..."
-                      : dwellValue
-                  }
-                  description={
-                    data.dwell
-                      ? `Based on ${formatNumber(
-                          data.dwell.dwellRecords,
-                        )} dwell records`
-                      : errors.dwell
-                        ? "Dwell data unavailable"
-                        : "Average visitor dwell time"
-                  }
-                  trendDirection="up"
-                />
-
-              </div>
-
-              {/* =================================================
-                  OVERALL OCCUPANCY CHART
-              ================================================== */}
-
-              <div className="rounded-lg border border-app-border bg-app-surface p-4">
-
-                {loading && !data.occupancy ? (
-                  <div className="flex min-h-[310px] items-center justify-center text-sm text-app-text-muted">
-                    Loading occupancy data...
-                  </div>
-                ) : errors.occupancy ? (
-                  <div className="flex min-h-[310px] items-center justify-center text-sm text-app-danger">
-                    {errors.occupancy}
-                  </div>
-                ) : data.occupancy ? (
-                  <OccupancyChart
-                    data={data.occupancy.buckets}
-                  />
-                ) : (
-                  <div className="flex min-h-[310px] items-center justify-center text-sm text-app-text-muted">
-                    Select a site to view occupancy.
-                  </div>
-                )}
-
-              </div>
-
-            </section>
-          )}
-
-          {/* =================================================
-              DEMOGRAPHICS SECTION
-          ================================================== */}
-
-          {selectedSite && (
-            <section className="space-y-3">
-
-              <h2 className="text-base font-semibold text-app-text">
-                Demographics
-              </h2>
-
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(280px,0.85fr)_minmax(0,2.15fr)]">
-
-                {/* DEMOGRAPHICS DONUT */}
-                <div className="min-w-0 rounded-lg border border-app-border bg-app-surface p-4">
-
-                  <h3 className="mb-2 text-sm font-semibold text-app-text">
-                    Chart of Demographics
-                  </h3>
-
-                  {loading && !data.demographics ? (
-                    <div className="flex min-h-[340px] items-center justify-center text-sm text-app-text-muted">
-                      Loading demographics...
-                    </div>
-                  ) : errors.demographics ? (
-                    <div className="flex min-h-[340px] items-center justify-center text-sm text-app-danger">
-                      {errors.demographics}
-                    </div>
-                  ) : data.demographics ? (
-                    <DemographicsDonutChart
-                      data={data.demographics.buckets}
-                    />
-                  ) : (
-                    <div className="flex min-h-[340px] items-center justify-center text-sm text-app-text-muted">
-                      Select a site to view demographics.
-                    </div>
-                  )}
-
+            <>
+              {/* Occupancy heading and KPI groups */}
+              <section className="flex flex-col gap-3">
+                <div className="flex h-8 items-center pt-2">
+                  <h2 className="text-[18px] font-medium leading-5 tracking-[0.02em] text-[#1D1D1B] dark:text-app-text">
+                    Occupancy
+                  </h2>
                 </div>
 
-                {/* DEMOGRAPHICS ANALYSIS */}
-                <div className="min-w-0 rounded-lg border border-app-border bg-app-surface p-4">
+                <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.905fr)_minmax(320px,1fr)]">
+                  {/* First Figma card groups Live Occupancy and Footfall. */}
+                  <div className="flex min-h-[136px] min-w-0 items-center rounded-lg border border-transparent bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.02)] dark:border-app-border dark:bg-app-surface">
+                    <div className="grid w-full grid-cols-1 items-center gap-4 sm:grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)] sm:gap-6">
+                      <MetricCard
+                        title="Live Occupancy"
+                        value={liveValue}
+                        description={liveDescription}
+                        icon={Activity}
+                      />
 
-                  {loading && !data.demographics ? (
-                    <div className="flex min-h-[340px] items-center justify-center text-sm text-app-text-muted">
-                      Loading demographics...
+                      <div className="h-px w-full bg-[#EBF2FF] sm:h-[104px] sm:w-px" aria-hidden="true" />
+
+                      <MetricCard
+                        title="Today's Footfall"
+                        value={loading && !data.footfall ? "..." : footfallValue}
+                        description={
+                          errors.footfall
+                            ? "Footfall data unavailable"
+                            : formatComparison(footfallComparison)
+                        }
+                        trendDirection={footfallComparison?.direction}
+                        icon={Users}
+                      />
                     </div>
-                  ) : errors.demographics ? (
-                    <div className="flex min-h-[340px] items-center justify-center text-sm text-app-danger">
-                      {errors.demographics}
-                    </div>
-                  ) : data.demographics ? (
-                    <DemographicsChart
-                      data={data.demographics.buckets}
+                  </div>
+
+                  {/* Average dwell time is the separate Figma KPI card. */}
+                  <div className="flex min-h-[136px] min-w-0 items-center rounded-lg border border-transparent bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.02)] dark:border-app-border dark:bg-app-surface">
+                    <MetricCard
+                      title="Avg Dwell Time"
+                      value={loading && !data.dwell ? "..." : dwellValue}
+                      description={
+                        data.dwell
+                          ? formatComparison(dwellComparison)
+                          : errors.dwell
+                            ? "Dwell data unavailable"
+                            : "Average visitor dwell time"
+                      }
+                      trendDirection={dwellComparison?.direction}
+                      icon={Clock3}
                     />
-                  ) : (
-                    <div className="flex min-h-[340px] items-center justify-center text-sm text-app-text-muted">
-                      Select a site to view demographics.
-                    </div>
-                  )}
-
+                  </div>
                 </div>
 
-              </div>
+                {/* Overall Occupancy chart: heading and native legend live inside ApexCharts. */}
+                <div className="flex h-[327px] min-w-0 flex-col overflow-hidden rounded-lg border border-transparent bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.02)] dark:border-app-border dark:bg-app-surface">
+                  {loading && !data.occupancy ? (
+                    <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-app-text-muted">
+                      Loading occupancy data...
+                    </div>
+                  ) : errors.occupancy ? (
+                    <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-app-danger">
+                      {errors.occupancy}
+                    </div>
+                  ) : data.occupancy ? (
+                    <OccupancyChart data={data.occupancy.buckets} />
+                  ) : (
+                    <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-app-text-muted">
+                      Select a site to view occupancy.
+                    </div>
+                  )}
+                </div>
+              </section>
 
-            </section>
+              {/* Demographics: 328px donut card + flexible analysis card. */}
+              <section className="flex flex-col gap-3">
+                <h2 className="text-[18px] font-medium leading-5 tracking-[0.02em] text-[#1D1D1B] dark:text-app-text">
+                  Demographics
+                </h2>
+
+                <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[328px_minmax(0,1fr)]">
+                  <div className="flex h-[375px] min-w-0 flex-col rounded-lg border border-transparent bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.02)] dark:border-app-border dark:bg-app-surface">
+                    <h3 className="h-5 shrink-0 text-[16px] font-medium leading-5 tracking-[0.02em] text-[#1D1D1B] dark:text-app-text">
+                      Chart of Demographics
+                    </h3>
+
+                    <div className="min-h-0 flex-1 pt-2">
+                      {loading && !data.demographics ? (
+                        <div className="flex h-full items-center justify-center text-sm text-app-text-muted">
+                          Loading demographics...
+                        </div>
+                      ) : errors.demographics ? (
+                        <div className="flex h-full items-center justify-center text-sm text-app-danger">
+                          {errors.demographics}
+                        </div>
+                      ) : data.demographics ? (
+                        <DemographicsDonutChart data={data.demographics.buckets} />
+                      ) : (
+                        <div className="flex h-full items-center justify-center text-sm text-app-text-muted">
+                          Select a site to view demographics.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex min-h-[423px] min-w-0 flex-col rounded-lg border border-transparent bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.02)] dark:border-app-border dark:bg-app-surface">
+                    {loading && !data.demographics ? (
+                      <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-app-text-muted">
+                        Loading demographics...
+                      </div>
+                    ) : errors.demographics ? (
+                      <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-app-danger">
+                        {errors.demographics}
+                      </div>
+                    ) : data.demographics ? (
+                      <DemographicsChart data={data.demographics.buckets} />
+                    ) : (
+                      <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-app-text-muted">
+                        Select a site to view demographics.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
+            </>
           )}
-
         </div>
       </div>
     </div>

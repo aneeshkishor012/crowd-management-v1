@@ -1,27 +1,15 @@
 
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from "react";
 
-type Theme = "light" | "dark";
-
-interface ThemeContextType {
-  theme: Theme;
-  setTheme: (theme: Theme) => void;
-  toggleTheme: () => void;
-}
+import { ThemeContext, type Theme } from "./themeContext";
 
 const THEME_STORAGE_KEY = "crowd-management-theme";
-
-const ThemeContext = createContext<ThemeContextType | undefined>(
-  undefined
-);
 
 /*
  * Read the saved theme.
@@ -78,19 +66,4 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
       {children}
     </ThemeContext.Provider>
   );
-}
-
-/*
- * Shared hook for accessing theme settings.
- */
-export function useTheme(): ThemeContextType {
-  const context = useContext(ThemeContext);
-
-  if (!context) {
-    throw new Error(
-      "useTheme must be used inside ThemeProvider."
-    );
-  }
-
-  return context;
 }

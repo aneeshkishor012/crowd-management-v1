@@ -60,30 +60,40 @@ function getTimeZoneOffset(
   return localTimeAsUtc - roundedTimestamp;
 }
 
+function getZonedDateTimeUtc(
+  parts: DateParts,
+  timeZone: string,
+): number {
+  const localDateTimeAsUtc = Date.UTC(
+    parts.year,
+    parts.month - 1,
+    parts.day,
+    parts.hour,
+    parts.minute,
+    parts.second,
+  );
+
+  let estimate = localDateTimeAsUtc;
+
+  // Recalculate the timezone offset around the target date.
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const offset = getTimeZoneOffset(estimate, timeZone);
+    estimate = localDateTimeAsUtc - offset;
+  }
+
+  return estimate;
+}
+
 function getZonedMidnightUtc(
   year: number,
   month: number,
   day: number,
   timeZone: string,
 ): number {
-  const localMidnightAsUtc = Date.UTC(
-    year,
-    month - 1,
-    day,
-    0,
-    0,
-    0,
+  return getZonedDateTimeUtc(
+    { year, month, day, hour: 0, minute: 0, second: 0 },
+    timeZone,
   );
-
-  let estimate = localMidnightAsUtc;
-
-  // Recalculate the timezone offset around the target date.
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const offset = getTimeZoneOffset(estimate, timeZone);
-    estimate = localMidnightAsUtc - offset;
-  }
-
-  return estimate;
 }
 
 export function getTodayUtcRange(
@@ -102,5 +112,46 @@ export function getTodayUtcRange(
   return {
     fromUtc,
     toUtc: now.getTime(),
+  };
+}
+
+/*
+ * Yesterday's range for a fair comparison with "today so far".
+ *
+ * It starts at yesterday's local midnight and ends at the same local
+ * time of day as `now`, including across daylight-saving transitions.
+ */
+export function getYesterdayUtcRange(
+  timeZone: string,
+  now: Date = new Date(),
+) {
+  const today = getDateParts(now, timeZone);
+
+  // Date.UTC normalises day 0 / negative days into the previous month.
+  const previous = new Date(
+    Date.UTC(today.year, today.month - 1, today.day - 1),
+  );
+
+  const yesterday = {
+    year: previous.getUTCFullYear(),
+    month: previous.getUTCMonth() + 1,
+    day: previous.getUTCDate(),
+    hour: today.hour,
+    minute: today.minute,
+    second: today.second,
+  };
+
+  const fromUtc = getZonedMidnightUtc(
+    yesterday.year,
+    yesterday.month,
+    yesterday.day,
+    timeZone,
+  );
+
+  return {
+    fromUtc,
+    toUtc:
+      getZonedDateTimeUtc(yesterday, timeZone) +
+      now.getUTCMilliseconds(),
   };
 }

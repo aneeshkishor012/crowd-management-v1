@@ -8,7 +8,7 @@ import {
 } from "react-router";
 
 import LoginForm from "./components/LoginForm";
-import { useAuth } from "../../contexts/AuthContext";
+import { useAuth } from "../../contexts/useAuth";
 
 import type { LoginCredentials } from "./types";
 
@@ -19,7 +19,11 @@ interface LoginLocationState {
 }
 
 export default function LoginPage() {
-  const { login, isAuthenticated } = useAuth();
+  const {
+    login,
+    isAuthenticated,
+    sessionMessage,
+  } = useAuth();
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -27,28 +31,21 @@ export default function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  /*
-   * Redirect to the requested protected page after login.
-   * Otherwise, open the Overview dashboard.
-   */
+  // Redirect to the originally requested protected page.
   const locationState =
     location.state as LoginLocationState | null;
 
   const redirectPath =
     locationState?.from?.pathname ?? "/";
 
-  /*
-   * Prevent authenticated users from remaining on Login.
-   */
+  // Redirect authenticated users away from Login.
   if (isAuthenticated) {
     return <Navigate to="/" replace />;
   }
 
-  /*
-   * Handle real backend authentication.
-   */
+  // Preserve the existing backend authentication flow.
   const handleLogin = async (
-    credentials: LoginCredentials
+    credentials: LoginCredentials,
   ) => {
     setIsSubmitting(true);
     setError(null);
@@ -63,7 +60,7 @@ export default function LoginPage() {
       setError(
         loginError instanceof Error
           ? loginError.message
-          : "Unable to sign in. Please try again."
+          : "Unable to sign in. Please try again.",
       );
     } finally {
       setIsSubmitting(false);
@@ -72,70 +69,69 @@ export default function LoginPage() {
 
   return (
     <main
-      className="relative flex min-h-screen w-full items-center
-        justify-center overflow-hidden bg-cover bg-center bg-no-repeat
-        px-6 py-10"
+      className="relative flex min-h-dvh w-full items-center justify-center overflow-x-hidden bg-[#282829] bg-cover bg-center bg-no-repeat px-6 py-10 sm:px-8 lg:px-0"
       style={{
         backgroundImage: `
           linear-gradient(
-            rgba(7, 14, 19, 0.52),
-            rgba(7, 14, 19, 0.52)
+            0deg,
+            rgba(0, 0, 0, 0.4),
+            rgba(0, 0, 0, 0.4)
           ),
           url("/assets/login-background.webp")
         `,
+        fontFamily: "'IBM Plex Sans', sans-serif",
       }}
     >
-      <div
-        className="grid w-full grid-cols-1 items-center gap-10
-          px-[clamp(0rem,11.5vw,10rem)]
-          lg:grid-cols-[minmax(0,1fr)_360px]"
-      >
-        {/* Welcome heading */}
-        <section className="flex items-center justify-center
-          text-center lg:justify-start lg:text-left">
+      {/* Main content wrapper: Figma width 1110px */}
+      <div className="mx-auto flex w-full max-w-[1110px] flex-col items-center justify-between gap-[66px] lg:flex-row">
 
-          <h1 className="max-w-[600px] text-3xl font-bold
-            leading-tight tracking-wide text-white md:text-[32px]">
+        {/* Hero text */}
+        <section className="flex min-h-[80px] w-full max-w-[428px] shrink-0 items-center justify-center bg-[rgba(26,26,26,0.1)] text-center lg:justify-start lg:text-left">
 
-            Welcome to the
-
-            <br className="hidden lg:block" />
-
-            <span className="block">
-              Crowd Management System
-            </span>
-
+          <h1 className="w-full max-w-[428px] text-[32px] font-semibold leading-[40px] tracking-[0.02em] text-white">
+            Welcome to the Crowd Management System
           </h1>
+
         </section>
 
-        {/* Login card */}
-        <section
-          className="w-full max-w-[360px] justify-self-center
-            overflow-hidden rounded-xl bg-app-surface
-            shadow-[0_20px_60px_rgba(0,0,0,0.25)]
-            lg:justify-self-end"
-        >
-          {/* Original Kloudspot branding */}
+        {/* Login card: 360px × 326px */}
+        <section className="flex min-h-[326px] w-full max-w-[360px] shrink-0 flex-col overflow-hidden rounded-[8px] bg-white">
+
+          {/* Branded login header: 110px */}
           <div
-            className="flex h-[108px] items-center justify-center
-              bg-[#004D4A] px-6"
+            className="flex h-[110px] min-h-[110px] w-full items-center justify-center px-6"
+            style={{
+              backgroundImage: `
+                linear-gradient(
+                  168.64deg,
+                  rgba(14, 110, 108, 0) 28.15%,
+                  rgba(14, 110, 108, 0.55) 111.91%
+                ),
+                radial-gradient(
+                  130.14% 50% at 50% 50%,
+                  #0A5D5C 0%,
+                  #282829 100%
+                )
+              `,
+            }}
           >
             <img
               src="/assets/kloudspot-logo.webp"
               alt="Kloudspot"
-              className="h-auto w-[150px] object-contain"
+              className="h-[40px] w-auto max-w-[150px] object-contain"
             />
           </div>
 
           {/* Authentication form */}
-          <div className="p-6">
-            <LoginForm
-              onSubmit={handleLogin}
-              isSubmitting={isSubmitting}
-              error={error}
-            />
-          </div>
+          <LoginForm
+            onSubmit={handleLogin}
+            isSubmitting={isSubmitting}
+            error={error}
+            notice={sessionMessage}
+          />
+
         </section>
+
       </div>
     </main>
   );

@@ -1,4 +1,6 @@
 
+import { extractErrorMessage } from "../../../services/apiClient";
+
 import type {
   LoginCredentials,
   LoginResponse,
@@ -55,11 +57,10 @@ export async function authenticateUser(
    * Handle unsuccessful HTTP responses.
    */
   if (!response.ok) {
-    const errorMessage =
-      isRecord(responseBody) &&
-      typeof responseBody.errorMessage === "string"
-        ? responseBody.errorMessage
-        : `Login failed (HTTP ${response.status}).`;
+    const errorMessage = extractErrorMessage(
+      responseBody,
+      `Login failed (HTTP ${response.status}).`,
+    );
 
     throw new Error(errorMessage);
   }

@@ -5,18 +5,37 @@ import {
   Routes,
 } from "react-router";
 
+import { lazy, Suspense } from "react";
+
 import AppShell from "../components/layout/AppShell";
-import OverviewPage from "../features/dashboard/pages/OverviewPage";
-import CrowdEntriesPage from "../features/crowd-entries/CrowdEntriesPage";
 import LoginPage from "../features/auth/LoginPage";
 
-import { AlertsProvider } from "../features/alerts/contexts/AlertsContext";
+import { AlertsProvider } from "../features/alerts/contexts/AlertsProvider";
+import { RealtimeProvider } from "../features/realtime/RealtimeProvider";
 
 import ProtectedRoute from "./ProtectedRoute";
 
+// Pages with heavy chart code load on demand to keep first load fast.
+const OverviewPage = lazy(
+  () => import("../features/dashboard/pages/OverviewPage"),
+);
+const CrowdEntriesPage = lazy(
+  () => import("../features/crowd-entries/CrowdEntriesPage"),
+);
+
+function PageLoader() {
+  return (
+    <div className="flex h-full flex-1 items-center justify-center text-sm text-app-text-muted">
+      Loading...
+    </div>
+  );
+}
+
 export default function App() {
   return (
+    <RealtimeProvider>
     <AlertsProvider>
+      <Suspense fallback={<PageLoader />}>
       <Routes>
 
         {/* Public route */}
@@ -49,6 +68,8 @@ export default function App() {
         />
 
       </Routes>
+      </Suspense>
     </AlertsProvider>
+    </RealtimeProvider>
   );
 }

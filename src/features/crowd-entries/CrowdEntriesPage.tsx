@@ -1,296 +1,133 @@
+import { useEffect, useMemo, useState } from "react";
+import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 
-import { useEffect, useState } from "react";
-import {
-  CalendarDays,
-  ChevronLeft,
-  ChevronRight,
-  RefreshCw,
-} from "lucide-react";
-
-import { useAuth } from "../../contexts/AuthContext";
-import { useSites } from "../sites/contexts/SitesContext";
-
+import { useAuth } from "../../contexts/useAuth";
+import { useSites } from "../sites/contexts/useSites";
 import { getTodayUtcRange } from "../dashboard/utils/dateRange";
-import { fetchEntryExitRecords } from "../dashboard/services/entryExitService";
 
-import type {
-  EntryExitRecord,
-  EntryExitResponse,
-} from "../dashboard/types/entryExit";
+import {
+  fetchEntryExitRecords,
+  type EntryExitRecord,
+  type EntryExitResponse,
+} from "./services/crowdEntriesService";
 
-// Exactly 11 visitor records per backend page.
 const PAGE_SIZE = 11;
 
-type PaginationItem = number | "ellipsis";
-
-interface PaginationProps {
-  currentPage: number;
-  totalPages: number;
-  onPageChange: (page: number) => void;
-}
-
 function getInitials(name: string): string {
-  return (
-    name
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part.charAt(0).toUpperCase())
-      .join("") || "?"
-  );
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "—";
+  return parts.length === 1
+    ? parts[0].slice(0, 1).toUpperCase()
+    : `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-function formatGender(gender: string): string {
-  const normalized = gender.trim().toLowerCase();
-
-  if (normalized === "male") return "Male";
-  if (normalized === "female") return "Female";
-
-  return "--";
+function formatGender(gender: string | null): string {
+  if (!gender) return "—";
+  return gender.charAt(0).toUpperCase() + gender.slice(1).toLowerCase();
 }
 
+/**
+ * entryLocal/exitLocal are already calculated by the backend for the selected
+ * site's timezone. Extracting the clock portion avoids converting them again
+ * using the browser's timezone.
+ */
 function formatLocalTime(value: string | null): string {
-  if (!value) return "--";
+  if (!value) return "—";
 
-  const match = value.match(/(\d{1,2}):(\d{2})/);
+  const trimmed = value.trim();
+  const match = trimmed.match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?/i);
 
-  if (!match) return value;
+  if (!match) return trimmed || "—";
 
-  const hour = Number(match[1]);
-  const minute = match[2];
+  let hours = Number(match[1]);
+  const minutes = match[2];
+  const period = match[3]?.toUpperCase();
 
-  const displayHour = hour % 12 || 12;
-  const period = hour >= 12 ? "PM" : "AM";
-
-  return `${String(displayHour).padStart(2, "0")}:${minute} ${period}`;
-}
-
-function formatDwellTime(minutes: number | null): string {
-  if (minutes === null || !Number.isFinite(minutes)) {
-    return "--";
+  if (period) {
+    return `${String(hours).padStart(2, "0")}:${minutes} ${period}`;
   }
 
-  const totalMinutes = Math.max(0, Math.round(minutes));
-
-  const hours = Math.floor(totalMinutes / 60);
-  const remainingMinutes = totalMinutes % 60;
-
-  return `${String(hours).padStart(2, "0")}:${String(
-    remainingMinutes,
-  ).padStart(2, "0")}`;
+  const suffix = hours >= 12 ? "PM" : "AM";
+  hours = hours % 12 || 12;
+  return `${String(hours).padStart(2, "0")}:${minutes} ${suffix}`;
 }
 
-function hasExited(record: EntryExitRecord): boolean {
-  return (
-    record.exitUtc !== null &&
-    record.exitUtc !== 0 &&
-    Boolean(record.exitLocal)
-  );
+function formatDwellTime(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return "—";
+
+  const minutes = Math.max(0, value);
+  if (minutes < 60) return `${Math.round(minutes)} min`;
+
+  const wholeHours = Math.floor(minutes / 60);
+  const remainingMinutes = Math.round(minutes % 60);
+  return remainingMinutes === 0
+    ? `${wholeHours} hr`
+    : `${wholeHours}h ${remainingMinutes}m`;
 }
 
-const AVATAR_BACKGROUNDS = [
-  "bg-[#E6F0ED] text-[#527D74]",
-  "bg-[#E8EBF4] text-[#64719A]",
-  "bg-[#F3EAE5] text-[#A47761]",
-  "bg-[#E9EDF1] text-[#617687]",
-  "bg-[#F0EBF4] text-[#837198]",
-  "bg-[#E8F0F0] text-[#5D8787]",
-];
+function getPageItems(currentPage: number, totalPages: number): Array<number | "ellipsis"> {
+  if (totalPages <= 5) {
+    return Array.from({ length: totalPages }, (_, index) => index);
+  }
 
-function VisitorAvatar({ name }: { name: string }) {
-  const initials = getInitials(name);
+  if (currentPage <= 2) return [0, 1, 2, "ellipsis", totalPages - 1];
+  if (currentPage >= totalPages - 3) {
+    return [0, "ellipsis", totalPages - 3, totalPages - 2, totalPages - 1];
+  }
 
-  const colorIndex =
-    Array.from(name).reduce(
-      (total, character) => total + character.charCodeAt(0),
-      0,
-    ) % AVATAR_BACKGROUNDS.length;
-
-  return (
-    <div
-      className={`flex size-[30px] shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ${AVATAR_BACKGROUNDS[colorIndex]}`}
-      aria-label={`Avatar for ${name}`}
-    >
-      {initials}
-    </div>
-  );
+  return [0, "ellipsis", currentPage - 1, currentPage, currentPage + 1, "ellipsis", totalPages - 1];
 }
 
-function VisitorRow({
-  record,
-}: {
-  record: EntryExitRecord;
-}) {
-  const exited = hasExited(record);
+function getErrorMessage(reason: unknown): string {
+  return reason instanceof Error
+    ? reason.message
+    : "Unable to load visitor records.";
+}
+
+function VisitorRow({ record }: { record: EntryExitRecord }) {
+  const displayName = record.personName?.trim() || "—";
 
   return (
-    <tr className="h-[54px] border-b border-[#E7E7E7] last:border-b-0 transition-colors hover:bg-[#F9FAFA] dark:border-app-border dark:hover:bg-app-surface-muted">
-
-      {/* Visitor name */}
-      <td className="px-6 py-2">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <VisitorAvatar name={record.personName} />
-
-          <span className="truncate text-[14px] font-normal text-[#747474] dark:text-app-text-muted">
-            {record.personName}
+    <tr className="h-[49px] border-b border-[rgba(26,26,26,0.1)] bg-white last:border-b-0">
+      <td className="h-[49px] w-1/5 px-3 pl-6">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="flex h-[25px] w-[25px] shrink-0 items-center justify-center rounded-full bg-[#D9D9D9] text-[10px] font-medium text-[#55555F]"
+          >
+            {getInitials(displayName)}
+          </span>
+          <span className="truncate font-['IBM_Plex_Sans'] text-[14px] font-normal leading-[14px] tracking-[0.1px] text-[#696974]">
+            {displayName}
           </span>
         </div>
       </td>
-
-      {/* Gender */}
-      <td className="px-6 py-2">
-        <span className="text-[14px] text-[#747474] dark:text-app-text-muted">
+      <td className="h-[49px] w-1/5 px-3">
+        <span className="font-['IBM_Plex_Sans'] text-[14px] font-normal leading-[14px] tracking-[0.1px] text-[#696974]">
           {formatGender(record.gender)}
         </span>
       </td>
-
-      {/* Entry */}
-      <td className="whitespace-nowrap px-6 py-2">
-        <span className="text-[14px] text-[#747474] dark:text-app-text-muted">
+      <td className="h-[49px] w-1/5 px-3">
+        <span className="font-['IBM_Plex_Sans'] text-[14px] font-normal leading-[14px] tracking-[0.1px] text-[#696974]">
           {formatLocalTime(record.entryLocal)}
         </span>
       </td>
-
-      {/* Exit */}
-      <td className="whitespace-nowrap px-6 py-2">
-        <span className="text-[14px] text-[#747474] dark:text-app-text-muted">
-          {exited
-            ? formatLocalTime(record.exitLocal)
-            : "--"}
+      <td className="h-[49px] w-1/5 px-3">
+        <span className="font-['IBM_Plex_Sans'] text-[14px] font-normal leading-[14px] tracking-[0.1px] text-[#696974]">
+          {formatLocalTime(record.exitLocal)}
         </span>
       </td>
-
-      {/* Dwell time */}
-      <td className="whitespace-nowrap px-6 py-2">
-        <span className="text-[14px] text-[#747474] dark:text-app-text-muted">
-          {exited
-            ? formatDwellTime(record.dwellMinutes)
-            : "--"}
+      <td className="h-[49px] w-1/5 px-3">
+        <span className="font-['IBM_Plex_Sans'] text-[14px] font-normal leading-[14px] tracking-[0.1px] text-[#696974]">
+          {formatDwellTime(record.dwellMinutes)}
         </span>
       </td>
-
     </tr>
-  );
-}
-
-function getPaginationItems(
-  currentPage: number,
-  totalPages: number,
-): PaginationItem[] {
-  if (totalPages <= 5) {
-    return Array.from(
-      { length: totalPages },
-      (_, index) => index + 1,
-    );
-  }
-
-  if (currentPage <= 3) {
-    return [1, 2, 3, "ellipsis", totalPages];
-  }
-
-  if (currentPage >= totalPages - 2) {
-    return [
-      1,
-      "ellipsis",
-      totalPages - 2,
-      totalPages - 1,
-      totalPages,
-    ];
-  }
-
-  return [
-    1,
-    "ellipsis",
-    currentPage - 1,
-    currentPage,
-    currentPage + 1,
-    "ellipsis",
-    totalPages,
-  ];
-}
-
-function Pagination({
-  currentPage,
-  totalPages,
-  onPageChange,
-}: PaginationProps) {
-  if (totalPages <= 1) return null;
-
-  const items = getPaginationItems(currentPage, totalPages);
-
-  return (
-    <nav
-      aria-label="Visitor records pagination"
-      className="flex items-center justify-center gap-3"
-    >
-
-      {/* Previous page */}
-      <button
-        type="button"
-        disabled={currentPage <= 1}
-        onClick={() => onPageChange(currentPage - 1)}
-        aria-label="Previous page"
-        className="flex size-8 items-center justify-center rounded-md text-app-text transition hover:bg-app-surface-muted disabled:cursor-not-allowed disabled:opacity-30"
-      >
-        <ChevronLeft size={19} strokeWidth={1.8} />
-      </button>
-
-      {/* Page numbers */}
-      {items.map((item, index) => {
-        if (item === "ellipsis") {
-          return (
-            <span
-              key={`ellipsis-${index}`}
-              className="flex size-[27px] items-center justify-center rounded-md border border-app-border text-sm text-app-text"
-            >
-              ...
-            </span>
-          );
-        }
-
-        const isActive = item === currentPage;
-
-        return (
-          <button
-            key={item}
-            type="button"
-            aria-current={isActive ? "page" : undefined}
-            aria-label={`Page ${item}`}
-            onClick={() => onPageChange(item)}
-            className={`relative flex size-8 items-center justify-center text-[14px] transition-colors ${
-              isActive
-                ? "font-semibold text-app-text"
-                : "text-app-text hover:bg-app-surface-muted"
-            }`}
-          >
-            {item}
-
-            {isActive && (
-              <span className="absolute bottom-0 left-1/2 h-[3px] w-[19px] -translate-x-1/2 rounded-full bg-app-primary" />
-            )}
-          </button>
-        );
-      })}
-
-      {/* Next page */}
-      <button
-        type="button"
-        disabled={currentPage >= totalPages}
-        onClick={() => onPageChange(currentPage + 1)}
-        aria-label="Next page"
-        className="flex size-8 items-center justify-center rounded-md text-app-text transition hover:bg-app-surface-muted disabled:cursor-not-allowed disabled:opacity-30"
-      >
-        <ChevronRight size={19} strokeWidth={1.8} />
-      </button>
-
-    </nav>
   );
 }
 
 export default function CrowdEntriesPage() {
   const { token, isAuthenticated } = useAuth();
-
   const {
     selectedSite,
     isLoading: isLoadingSites,
@@ -300,266 +137,202 @@ export default function CrowdEntriesPage() {
   const selectedSiteId = selectedSite?.siteId ?? null;
   const selectedTimeZone = selectedSite?.timezone ?? null;
 
-  // Keep pagination associated with its selected site.
-  const [pagination, setPagination] = useState({
-    siteId: null as string | null,
-    pageNumber: 1,
-  });
-
-  const pageNumber =
-    pagination.siteId === selectedSiteId
-      ? pagination.pageNumber
-      : 1;
-
-  const [response, setResponse] =
-    useState<EntryExitResponse | null>(null);
-
-  const [isLoading, setIsLoading] = useState(false);
+  // The UI uses zero-based indexes; the entry-exit API expects pageNumber to start at 1.
+  const [pageNumber, setPageNumber] = useState(0);
+  const [data, setData] = useState<EntryExitResponse | null>(null);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0);
 
-  // Fetch the selected page from the backend.
   useEffect(() => {
-    if (
-      !isAuthenticated ||
-      !token ||
-      !selectedSiteId ||
-      !selectedTimeZone
-    ) {
-      setResponse(null);
-      setIsLoading(false);
+    setPageNumber(0);
+  }, [selectedSiteId]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !token || !selectedSiteId || !selectedTimeZone) {
+      setData(null);
       setError(null);
+      setLoading(false);
       return;
     }
 
+    // Capture the narrowed values before entering the async closure.
+    // TypeScript otherwise widens the outer variables back to nullable types.
+    const authToken: string = token;
+    const siteId: string = selectedSiteId;
+    const timeZone: string = selectedTimeZone;
+
     const controller = new AbortController();
 
-    const loadEntries = async () => {
-      setIsLoading(true);
+    async function loadRecords() {
+      setLoading(true);
       setError(null);
-      setResponse(null);
 
       try {
-        const { fromUtc, toUtc } = getTodayUtcRange(
-          selectedTimeZone,
-        );
-
+        const todayRange = getTodayUtcRange(timeZone);
         const result = await fetchEntryExitRecords(
-          token,
+          authToken,
           {
-            siteId: selectedSiteId,
-            fromUtc,
-            toUtc,
+            siteId,
+            ...todayRange,
             pageSize: PAGE_SIZE,
-            pageNumber,
+            pageNumber: pageNumber + 1,
           },
           controller.signal,
         );
 
         if (controller.signal.aborted) return;
-
-        setResponse(result);
-      } catch (requestError: unknown) {
+        setData(result);
+      } catch (reason: unknown) {
         if (controller.signal.aborted) return;
-
-        setError(
-          requestError instanceof Error
-            ? requestError.message
-            : "Unable to load visitor records.",
-        );
+        setData(null);
+        setError(getErrorMessage(reason));
       } finally {
-        if (!controller.signal.aborted) {
-          setIsLoading(false);
-        }
+        if (!controller.signal.aborted) setLoading(false);
       }
-    };
-
-    void loadEntries();
-
-    return () => controller.abort();
-  }, [
-    token,
-    isAuthenticated,
-    selectedSiteId,
-    selectedTimeZone,
-    pageNumber,
-    refreshKey,
-  ]);
-
-  const handlePageChange = (nextPage: number) => {
-    if (
-      !selectedSiteId ||
-      nextPage < 1 ||
-      nextPage > (response?.totalPages ?? 0)
-    ) {
-      return;
     }
 
-    setPagination({
-      siteId: selectedSiteId,
-      pageNumber: nextPage,
-    });
-  };
+    void loadRecords();
+    return () => controller.abort();
+  }, [isAuthenticated, token, selectedSiteId, selectedTimeZone, pageNumber]);
 
-  const handleRetry = () => {
-    setRefreshKey((current) => current + 1);
-  };
+  const totalPages = Math.max(0, data?.totalPages ?? 0);
+  const currentPage = Math.min(pageNumber, Math.max(0, totalPages - 1));
+  const pageItems = useMemo(
+    () => getPageItems(currentPage, totalPages),
+    [currentPage, totalPages],
+  );
+
+  function goToPage(nextPage: number) {
+    if (nextPage < 0 || nextPage >= totalPages || nextPage === pageNumber) return;
+    setPageNumber(nextPage);
+  }
+
+  const tableMessage = useMemo(() => {
+    if (isLoadingSites) return "Loading sites…";
+    if (!selectedSiteId) return "Select a site to view visitor records.";
+    if (loading) return "Loading visitor records…";
+    if (error) return error;
+    if (siteError) return siteError;
+    if (!data || data.records.length === 0) return "No visitor records found for today.";
+    return null;
+  }, [isLoadingSites, selectedSiteId, loading, error, siteError, data]);
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
-
-      {/* Fixed page heading */}
-      <section className="mb-4 flex min-h-[50px] shrink-0 items-center justify-between gap-4">
-
-        <h1 className="text-[21px] font-semibold text-app-text">
-          Overview
+    <section className="flex h-full min-h-0 w-full flex-col gap-3 bg-[#F7F8FA] font-['IBM_Plex_Sans'] text-[#1D1D1B]">
+      {/* Page title and date control */}
+      <div className="flex h-11 min-h-11 w-full items-center justify-between gap-3">
+        <h1 className="text-[20px] font-medium leading-5 tracking-[0.02em] text-[#1D1D1B]">
+          Crowd Entries
         </h1>
 
-        <div className="flex h-[44px] w-[220px] shrink-0 items-center gap-3 rounded-md border border-[#DCDCDC] bg-app-surface px-4 text-[14px] text-app-text dark:border-app-border">
-          <CalendarDays
-            size={19}
-            strokeWidth={1.6}
-            className="text-app-text"
-          />
-          <span>Today</span>
+        <div
+          aria-label="Date range: Today"
+          className="flex h-10 w-[200px] shrink-0 items-center gap-2 rounded-[4px] border border-[#D2D4D9] bg-white px-4"
+        >
+          <CalendarDays className="h-5 w-5 shrink-0 text-[#1E1E1F]" strokeWidth={1.7} />
+          <span className="text-[16px] font-normal leading-6 text-[#1E1E1F]">Today</span>
         </div>
+      </div>
 
-      </section>
-
-      {/* Site loading */}
-      {isLoadingSites && (
-        <div className="flex min-h-0 flex-1 items-center justify-center rounded-md border border-app-border bg-app-surface text-sm text-app-text-muted">
-          Loading available sites...
-        </div>
-      )}
-
-      {/* Site error */}
-      {siteError && (
-        <div className="flex min-h-0 flex-1 items-center justify-center rounded-md border border-app-border bg-app-surface p-6 text-sm text-app-danger">
-          {siteError}
-        </div>
-      )}
-
-      {/* No selected site */}
-      {!isLoadingSites && !siteError && !selectedSite && (
-        <div className="flex min-h-0 flex-1 items-center justify-center rounded-md border border-app-border bg-app-surface p-6 text-sm text-app-text-muted">
-          Select a site from the header to view visitor records.
-        </div>
-      )}
-
-      {selectedSite && (
-        <>
-
-          {/* Main table card fills the remaining viewport height */}
-          <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[9px] border border-[#DADADA] bg-app-surface dark:border-app-border">
-
-            {/* Scrollable table region */}
-            <div
-              className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain"
-              aria-label="Visitor records"
-            >
-
-              {isLoading ? (
-                <div className="flex min-h-full items-center justify-center gap-3">
-                  <RefreshCw
-                    size={22}
-                    className="animate-spin text-app-primary"
+      {/* Table and pagination are separate so the footer remains visible. */}
+      <div className="flex min-h-0 w-full flex-1 flex-col gap-4">
+        <div className="flex h-[593px] min-h-0 w-full flex-col overflow-hidden rounded-lg border border-[rgba(26,26,26,0.1)] bg-white">
+          <div className="min-h-0 flex-1 overflow-auto">
+            <table className="h-full w-full min-w-[900px] table-fixed border-collapse">
+              <thead className="sticky top-0 z-10 h-[54px] bg-[#E8E8E8]">
+                <tr className="h-[54px]">
+                  <th className="h-[54px] w-1/5 px-3 pl-6 text-left align-middle text-[14px] font-semibold leading-[14px] tracking-[0.1px] text-[#0D0D0D]">
+                    Name
+                  </th>
+                  <th className="h-[54px] w-1/5 px-3 text-left align-middle text-[14px] font-semibold leading-[14px] tracking-[0.1px] text-[#0D0D0D]">
+                    Sex
+                  </th>
+                  <th className="h-[54px] w-1/5 px-3 text-left align-middle text-[14px] font-semibold leading-[14px] tracking-[0.1px] text-[#0D0D0D]">
+                    Entry
+                  </th>
+                  <th className="h-[54px] w-1/5 px-3 text-left align-middle text-[14px] font-semibold leading-[14px] tracking-[0.1px] text-[#0D0D0D]">
+                    Exit
+                  </th>
+                  <th className="h-[54px] w-1/5 px-3 text-left align-middle text-[14px] font-semibold leading-[14px] tracking-[0.1px] text-[#0D0D0D]">
+                    Dwell Time
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {!tableMessage && data?.records.map((record) => (
+                  <VisitorRow
+                    key={`${record.personId}-${record.entryUtc}`}
+                    record={record}
                   />
+                ))}
 
-                  <p className="text-sm text-app-text-muted">
-                    Loading visitor records...
-                  </p>
-                </div>
-              ) : error ? (
-                <div className="flex min-h-full flex-col items-center justify-center gap-4 p-6">
-                  <p className="text-sm text-app-danger">
-                    {error}
-                  </p>
+                {tableMessage && (
+                  <tr className="h-[120px] bg-white">
+                    <td
+                      colSpan={5}
+                      className={`px-6 text-center text-sm ${error || siteError ? "text-red-600" : "text-[#696974]"}`}
+                    >
+                      {tableMessage}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
 
-                  <button
-                    type="button"
-                    onClick={handleRetry}
-                    className="flex items-center gap-2 rounded-md bg-app-primary px-4 py-2 text-sm font-medium text-white transition hover:bg-app-primary-hover"
-                  >
-                    <RefreshCw size={15} />
-                    Retry
-                  </button>
-                </div>
-              ) : response && response.records.length > 0 ? (
+        <nav
+          aria-label="Visitor records pagination"
+          className="flex h-6 min-h-6 w-full items-start justify-center gap-2"
+        >
+          <button
+            type="button"
+            aria-label="Previous page"
+            disabled={currentPage <= 0 || loading || totalPages === 0}
+            onClick={() => goToPage(currentPage - 1)}
+            className="flex h-6 w-6 items-center justify-center rounded-[4px] text-[#161616] transition-colors hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-30"
+          >
+            <ChevronLeft className="h-4 w-4" strokeWidth={1.7} />
+          </button>
 
-                <table className="w-full min-w-[760px] table-fixed border-collapse text-left">
+          {pageItems.map((item, index) =>
+            item === "ellipsis" ? (
+              <span
+                key={`ellipsis-${index}`}
+                className="flex h-6 w-6 items-center justify-center text-[14px] leading-5 text-[#161616]"
+              >
+                …
+              </span>
+            ) : (
+              <button
+                key={item}
+                type="button"
+                aria-label={`Page ${item + 1}`}
+                aria-current={item === currentPage ? "page" : undefined}
+                disabled={loading}
+                onClick={() => goToPage(item)}
+                className={`relative flex h-6 min-h-6 w-6 min-w-6 items-center justify-center rounded-[4px] px-1 text-[14px] font-normal leading-5 text-[#161616] transition-colors disabled:cursor-wait ${
+                  item === currentPage
+                    ? "after:absolute after:bottom-[2px] after:left-1/2 after:h-[3px] after:w-4 after:-translate-x-1/2 after:rounded-full after:bg-[#009490]"
+                    : "hover:bg-black/5"
+                }`}
+              >
+                {item + 1}
+              </button>
+            ),
+          )}
 
-                  <colgroup>
-                    <col className="w-[20%]" />
-                    <col className="w-[20%]" />
-                    <col className="w-[20%]" />
-                    <col className="w-[20%]" />
-                    <col className="w-[20%]" />
-                  </colgroup>
-
-                  {/* Sticky table header */}
-                  <thead className="sticky top-0 z-10 bg-[#E7E7E7] dark:bg-[#1A2D45]">
-                    <tr className="h-[58px]">
-
-                      <th className="px-6 text-[14px] font-semibold text-[#202020] dark:text-app-text">
-                        Name
-                      </th>
-
-                      <th className="px-6 text-[14px] font-semibold text-[#202020] dark:text-app-text">
-                        Sex
-                      </th>
-
-                      <th className="px-6 text-[14px] font-semibold text-[#202020] dark:text-app-text">
-                        Entry
-                      </th>
-
-                      <th className="px-6 text-[14px] font-semibold text-[#202020] dark:text-app-text">
-                        Exit
-                      </th>
-
-                      <th className="px-6 text-[14px] font-semibold text-[#202020] dark:text-app-text">
-                        Dwell Time
-                      </th>
-
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    {response.records.map((record) => (
-                      <VisitorRow
-                        key={`${record.personId}-${record.entryUtc}`}
-                        record={record}
-                      />
-                    ))}
-                  </tbody>
-
-                </table>
-
-              ) : (
-                <div className="flex min-h-full items-center justify-center p-6 text-sm text-app-text-muted">
-                  No visitor records found for today.
-                </div>
-              )}
-
-            </div>
-
-            {/* Fixed pagination footer */}
-            <div className="flex h-[58px] min-h-[58px] shrink-0 items-center justify-center border-t border-app-border bg-app-surface px-4">
-
-              {!isLoading && !error && response && (
-                <Pagination
-                  currentPage={response.pageNumber}
-                  totalPages={response.totalPages}
-                  onPageChange={handlePageChange}
-                />
-              )}
-
-            </div>
-
-          </section>
-        </>
-      )}
-
-    </div>
+          <button
+            type="button"
+            aria-label="Next page"
+            disabled={currentPage >= totalPages - 1 || loading || totalPages === 0}
+            onClick={() => goToPage(currentPage + 1)}
+            className="flex h-6 w-6 items-center justify-center rounded-[4px] text-[#161616] transition-colors hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-30"
+          >
+            <ChevronRight className="h-4 w-4" strokeWidth={1.7} />
+          </button>
+        </nav>
+      </div>
+    </section>
   );
 }

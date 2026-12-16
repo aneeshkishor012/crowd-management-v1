@@ -1,35 +1,21 @@
 
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useState,
   type PropsWithChildren,
 } from "react";
 
-import { useAuth } from "../../../contexts/AuthContext";
+import { useAuth } from "../../../contexts/useAuth";
 import { fetchSites } from "../services/siteService";
+
+import { SitesContext, type SitesContextValue } from "./sitesContext";
 
 import type { Site } from "../types";
 
-interface SitesContextValue {
-  sites: Site[];
-  selectedSiteId: string | null;
-  selectedSite: Site | null;
-  isLoading: boolean;
-  error: string | null;
-  setSelectedSiteId: (siteId: string | null) => void;
-  refreshSites: () => void;
-}
-
-const SitesContext = createContext<SitesContextValue | undefined>(
-  undefined,
-);
-
 export function SitesProvider({ children }: PropsWithChildren) {
-  const { token, isAuthenticated } = useAuth();
+  const { token } = useAuth();
 
   const [sites, setSites] = useState<Site[]>([]);
   const [selectedSiteId, setSelectedSiteId] = useState<string | null>(
@@ -45,13 +31,10 @@ export function SitesProvider({ children }: PropsWithChildren) {
   }, []);
 
   useEffect(() => {
-    if (!isAuthenticated || !token) {
-      setSites([]);
-      setSelectedSiteId(null);
-      setIsLoading(false);
-      setError(null);
-      return;
-    }
+    // This provider only renders inside the protected area, so a
+    // missing token means the session is ending and the provider is
+    // about to unmount. Nothing to load.
+    if (!token) return;
 
     const controller = new AbortController();
 
@@ -97,7 +80,7 @@ export function SitesProvider({ children }: PropsWithChildren) {
     return () => {
       controller.abort();
     };
-  }, [token, isAuthenticated, refreshKey]);
+  }, [token, refreshKey]);
 
   const selectedSite = useMemo(
     () =>
@@ -105,7 +88,7 @@ export function SitesProvider({ children }: PropsWithChildren) {
     [sites, selectedSiteId],
   );
 
-  const contextValue = useMemo(
+  const contextValue = useMemo<SitesContextValue>(
     () => ({
       sites,
       selectedSiteId,
@@ -130,14 +113,4 @@ export function SitesProvider({ children }: PropsWithChildren) {
       {children}
     </SitesContext.Provider>
   );
-}
-
-export function useSites() {
-  const context = useContext(SitesContext);
-
-  if (!context) {
-    throw new Error("useSites must be used within SitesProvider.");
-  }
-
-  return context;
 }

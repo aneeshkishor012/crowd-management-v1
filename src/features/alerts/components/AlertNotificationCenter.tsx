@@ -1,35 +1,21 @@
+import { Bell, MapPin, X } from "lucide-react";
 
 import {
-  Activity,
-  ArrowDownLeft,
-  ArrowUpRight,
-  Bell,
-  CheckCheck,
-  Trash2,
-  Wifi,
-  WifiOff,
-  X,
-} from "lucide-react";
-
-import {
-  useAlerts,
   type AlertItem,
   type AlertSeverity,
-} from "../contexts/AlertsContext";
+} from "../contexts/alertsContext";
+import { useAlerts } from "../contexts/useAlerts";
 
-function getSeverityClasses(severity: AlertSeverity) {
+function getSeverityClasses(severity: AlertSeverity): string {
   switch (severity) {
     case "high":
-      return "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300";
-
+      return "bg-[#B42018] text-white";
     case "medium":
-      return "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300";
-
+      return "bg-[#FF9900] text-white";
     case "low":
-      return "bg-teal-100 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300";
-
+      return "bg-[#00AB7B] text-white";
     default:
-      return "bg-app-surface-muted text-app-text-muted";
+      return "bg-[#6B7280] text-white";
   }
 }
 
@@ -37,127 +23,84 @@ function getConnectionLabel(status: string): string {
   switch (status) {
     case "connected":
       return "Connected";
-
     case "connecting":
       return "Connecting...";
-
+    case "reconnecting":
+      return "Reconnecting...";
     case "error":
       return "Connection error";
-
     case "not-configured":
       return "Socket URL not configured";
-
     default:
       return "Disconnected";
   }
 }
 
-function AlertConnectionIndicator({
-  status,
-}: {
-  status: string;
-}) {
-  const connected = status === "connected";
-  const connecting = status === "connecting";
+function getActionLabel(action: string): string {
+  if (action === "Entry") return "Entered";
+  if (action === "Exit") return "Exited";
+  return action;
+}
 
-  return (
-    <div className="flex items-center gap-2">
-      {connected ? (
-        <Wifi size={14} className="text-app-success" />
-      ) : connecting ? (
-        <Activity size={14} className="animate-pulse text-app-warning" />
-      ) : (
-        <WifiOff size={14} className="text-app-text-muted" />
-      )}
-
-      <span className="text-xs text-app-text-muted">
-        {getConnectionLabel(status)}
-      </span>
-    </div>
-  );
+function getSeverityLabel(severity: AlertSeverity): string {
+  return severity.charAt(0).toUpperCase() + severity.slice(1);
 }
 
 function AlertCard({
   alert,
+  isLatest,
   onRead,
 }: {
   alert: AlertItem;
+  isLatest: boolean;
   onRead: (id: string) => void;
 }) {
-  const isEntry = alert.action === "Entry";
-
-  const ActionIcon = isEntry
-    ? ArrowDownLeft
-    : ArrowUpRight;
+  const actionLabel = getActionLabel(alert.action);
+  const severityLabel = getSeverityLabel(alert.severity);
 
   return (
-    <article
-      className={`relative flex gap-3 border-b border-app-border p-4 transition-colors ${
-        alert.isRead
-          ? "bg-app-surface"
-          : "bg-app-surface-muted/70"
+    <button
+      type="button"
+      onClick={() => onRead(alert.id)}
+      aria-label={`Mark alert for ${alert.visitorName} as read`}
+      className={`flex h-[102px] w-full shrink-0 flex-col gap-2 rounded-2xl border px-3 py-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#009490] focus-visible:ring-offset-2 ${
+        isLatest
+          ? "border-[#009490] bg-[#CEF2F1] dark:bg-teal-500/15"
+          : "border-[#D2D4D9] bg-white dark:border-app-border dark:bg-app-surface"
       }`}
     >
-      {!alert.isRead && (
-        <span className="absolute left-1 top-5 size-1.5 rounded-full bg-app-primary" />
-      )}
-
-      <div
-        className={`flex size-9 shrink-0 items-center justify-center rounded-full ${
-          isEntry
-            ? "bg-teal-100 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300"
-            : alert.action === "Exit"
-              ? "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300"
-              : "bg-app-surface-muted text-app-text-muted"
-        }`}
-      >
-        <ActionIcon size={18} />
+      {/* Alert metadata row: action and received time */}
+      <div className="flex h-[14px] w-full min-w-0 items-center justify-between gap-4">
+        <span className="min-w-0 truncate text-[14px] font-light leading-[14px] tracking-[0.1px] text-[#1E1E1F] dark:text-app-text">
+          {actionLabel}
+        </span>
+        <time className="shrink-0 text-[14px] font-normal leading-[14px] tracking-[0.1px] text-[#1E1E1F] dark:text-app-text">
+          {alert.timeLabel}
+        </time>
       </div>
 
-      <div className="min-w-0 flex-1">
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="truncate text-sm font-semibold text-app-text">
+      {/* Visitor and location / severity details */}
+      <div className="flex h-12 w-full flex-col gap-2">
+        <div className="flex h-[18px] min-w-0 items-center">
+          <p className="w-full truncate text-[16px] font-medium leading-[18px] tracking-[0.1px] text-[#1E1E1F] dark:text-app-text">
             {alert.visitorName}
           </p>
+        </div>
+
+        <div className="flex h-[22px] w-full min-w-0 items-center justify-between gap-2">
+          <span className="flex min-w-0 items-center gap-1 text-[14px] font-light leading-3 tracking-[0.1px] text-[#1E1E1F] dark:text-app-text">
+            <MapPin size={16} strokeWidth={1.5} className="shrink-0" />
+            <span className="truncate">{alert.zone}</span>
+          </span>
 
           <span
-            className={`rounded-full px-2 py-1 text-[10px] font-semibold uppercase tracking-wide ${getSeverityClasses(alert.severity)}`}
+            className={`inline-flex h-[22px] shrink-0 items-center justify-center rounded px-2 text-[12px] font-medium leading-[10px] ${getSeverityClasses(alert.severity)}`}
           >
-            {alert.severity}
+            {severityLabel}
           </span>
         </div>
-
-        <p className="mt-1 text-sm text-app-text">
-          {alert.action}
-        </p>
-
-        <p className="mt-1 break-words text-xs text-app-text-muted">
-          {alert.site}
-        </p>
-
-        <p className="mt-1 break-words text-xs text-app-text-muted">
-          Zone: {alert.zone}
-        </p>
-
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <time className="text-[11px] text-app-text-muted">
-            {alert.timeLabel}
-          </time>
-
-          {!alert.isRead && (
-            <button
-              type="button"
-              onClick={() => onRead(alert.id)}
-              className="text-[11px] font-medium text-app-primary hover:underline"
-            >
-              Mark read
-            </button>
-          )}
-        </div>
-
       </div>
-    </article>
+    </button>
   );
 }
 
@@ -170,8 +113,6 @@ export default function AlertNotificationCenter() {
     toggleDrawer,
     closeDrawer,
     markAlertRead,
-    markAllRead,
-    clearAlerts,
   } = useAlerts();
 
   return (
@@ -183,13 +124,13 @@ export default function AlertNotificationCenter() {
         aria-label={`Notifications, ${unreadCount} unread`}
         aria-expanded={isDrawerOpen}
         aria-haspopup="dialog"
-        className="relative flex size-10 items-center justify-center rounded-full text-app-text transition hover:bg-app-surface-muted"
+        className="relative flex size-10 items-center justify-center rounded-full text-app-text transition hover:bg-app-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#009490]"
         title="Notifications"
       >
-        <Bell size={22} strokeWidth={1.8} />
+        <Bell size={28} strokeWidth={1.5} />
 
         {unreadCount > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 flex min-w-[17px] items-center justify-center rounded-full bg-red-500 px-1 py-0.5 text-[10px] font-semibold text-white">
+          <span className="absolute -right-0.5 -top-0.5 flex min-h-[17px] min-w-[17px] items-center justify-center rounded-full bg-[#FF5E61] px-1 text-[10px] font-semibold leading-none text-white">
             {unreadCount > 99 ? "99+" : unreadCount}
           </span>
         )}
@@ -198,118 +139,61 @@ export default function AlertNotificationCenter() {
       {/* Alerts drawer */}
       {isDrawerOpen && (
         <div className="fixed inset-0 z-[100]">
-
-          {/* Backdrop */}
+          {/* Figma backdrop: rgba(0, 0, 0, 0.4) */}
           <button
             type="button"
             aria-label="Close notifications"
             onClick={closeDrawer}
-            className="absolute inset-0 cursor-default bg-black/20"
+            className="absolute inset-0 cursor-default bg-black/40"
           />
 
           <aside
             role="dialog"
             aria-modal="true"
             aria-labelledby="alerts-title"
-            className="fixed right-3 top-[84px] flex max-h-[calc(100dvh-100px)] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-xl border border-app-border bg-app-surface shadow-2xl sm:right-5"
+            className="fixed bottom-0 right-0 top-0 z-[101] flex h-dvh max-h-dvh w-[min(320px,100vw)] flex-col gap-3 overflow-hidden rounded-tl-2xl bg-white px-3 py-5 shadow-2xl dark:bg-app-surface"
           >
+            {/* Drawer header: 296 x 28px */}
+            <div className="flex h-7 w-full shrink-0 items-center justify-between gap-2">
+              <h2
+                id="alerts-title"
+                className="text-[18px] font-semibold leading-7 text-[#1F2A37] dark:text-app-text"
+              >
+                Alerts
+              </h2>
 
-            {/* Drawer header */}
-            <div className="shrink-0 border-b border-app-border p-4">
-
-              <div className="flex items-center justify-between gap-3">
-
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2
-                      id="alerts-title"
-                      className="text-base font-semibold text-app-text"
-                    >
-                      Alerts
-                    </h2>
-
-                    {unreadCount > 0 && (
-                      <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-700 dark:bg-red-500/15 dark:text-red-300">
-                        {unreadCount} new
-                      </span>
-                    )}
-                  </div>
-
-                  <p className="mt-1 text-xs text-app-text-muted">
-                    Real-time visitor activity
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={closeDrawer}
-                  aria-label="Close alerts"
-                  className="rounded-md p-2 text-app-text-muted transition hover:bg-app-surface-muted hover:text-app-text"
-                >
-                  <X size={19} />
-                </button>
-
-              </div>
-
-              {/* Socket connection status */}
-              <div className="mt-3 flex items-center justify-between gap-2">
-                <AlertConnectionIndicator
-                  status={connectionStatus}
-                />
-
-                <div className="flex items-center gap-3">
-
-                  <button
-                    type="button"
-                    disabled={unreadCount === 0}
-                    onClick={markAllRead}
-                    className="flex items-center gap-1 text-xs font-medium text-app-primary hover:underline disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <CheckCheck size={14} />
-                    Read all
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={alerts.length === 0}
-                    onClick={clearAlerts}
-                    className="flex items-center gap-1 text-xs font-medium text-app-text-muted hover:text-app-danger disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <Trash2 size={13} />
-                    Clear
-                  </button>
-
-                </div>
-              </div>
-
+              <button
+                type="button"
+                onClick={closeDrawer}
+                aria-label="Close alerts"
+                className="flex size-5 shrink-0 items-center justify-center rounded text-[#030303] transition hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#009490] dark:text-app-text dark:hover:bg-white/10"
+              >
+                <X size={20} strokeWidth={1.8} />
+              </button>
             </div>
 
-            {/* Alert list */}
-            <div className="min-h-0 flex-1 overflow-y-auto">
-
+            {/* Scrollable alert list; drawer heading remains fixed */}
+            <div className="min-h-0 w-[calc(100%+15px)] flex-1 space-y-3 overflow-y-auto overscroll-contain pb-1">
               {alerts.length > 0 ? (
-                alerts.map((alert) => (
+                alerts.map((alert, index) => (
                   <AlertCard
                     key={alert.id}
                     alert={alert}
+                    isLatest={index === 0}
                     onRead={markAlertRead}
                   />
                 ))
               ) : (
-                <div className="flex min-h-[250px] flex-col items-center justify-center p-8 text-center">
-
-                  <div className="flex size-12 items-center justify-center rounded-full bg-app-surface-muted">
-                    <Bell
-                      size={22}
-                      className="text-app-text-muted"
-                    />
+                <div className="flex min-h-[250px] flex-col items-center justify-center px-5 text-center">
+                  <div className="flex size-12 items-center justify-center rounded-full bg-[#F3F4F6] dark:bg-app-surface-muted">
+                    <Bell size={22} className="text-[#6B7280] dark:text-app-text-muted" />
                   </div>
 
-                  <h3 className="mt-4 text-sm font-semibold text-app-text">
+                  <h3 className="mt-4 text-sm font-semibold text-[#1F2A37] dark:text-app-text">
                     No alerts yet
                   </h3>
 
-                  <p className="mt-2 max-w-[270px] text-xs leading-5 text-app-text-muted">
+                  <p className="mt-2 text-xs leading-5 text-[#6B7280] dark:text-app-text-muted">
                     New visitor entry and exit alerts will appear here when the real-time service sends them.
                   </p>
 
@@ -318,19 +202,9 @@ export default function AlertNotificationCenter() {
                       {getConnectionLabel(connectionStatus)}
                     </p>
                   )}
-
                 </div>
               )}
-
             </div>
-
-            {/* Drawer footer */}
-            <div className="shrink-0 border-t border-app-border px-4 py-3">
-              <p className="text-center text-[11px] text-app-text-muted">
-                Showing the latest {alerts.length} received alerts.
-              </p>
-            </div>
-
           </aside>
         </div>
       )}

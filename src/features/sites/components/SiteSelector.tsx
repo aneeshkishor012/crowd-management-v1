@@ -7,7 +7,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 
-import { useSites } from "../contexts/SitesContext";
+import { useSites } from "../contexts/useSites";
 
 export default function SiteSelector() {
   const {
@@ -130,7 +130,7 @@ export default function SiteSelector() {
             setIsOpen(true);
           }
         }}
-        className={`flex min-w-[260px] items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-all duration-200
+        className={`flex h-11 min-w-[200px] items-center gap-2 rounded-md border px-3 text-left transition-all duration-200
           ${
             isOpen
               ? "border-app-primary ring-2 ring-app-primary/10"
@@ -139,22 +139,12 @@ export default function SiteSelector() {
           bg-app-surface text-app-text
           disabled:cursor-not-allowed disabled:opacity-60`}
       >
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-app-primary/10 text-app-primary">
-          <MapPin size={19} />
-        </span>
+        <MapPin size={17} className="shrink-0 text-app-text" />
 
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold">
-            {isLoading
-              ? "Loading sites..."
-              : selectedSite?.name ?? "Select a site"}
-          </span>
-
-          <span className="mt-0.5 block truncate text-xs text-app-text-muted">
-            {selectedSite
-              ? `${selectedSite.city}, ${selectedSite.country}`
-              : "Choose a location"}
-          </span>
+        <span className="min-w-0 flex-1 truncate text-sm font-normal">
+          {isLoading
+            ? "Loading sites..."
+            : selectedSite?.name ?? "Select a site"}
         </span>
 
         <ChevronDown

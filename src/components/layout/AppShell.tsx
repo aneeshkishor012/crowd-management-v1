@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Outlet } from "react-router";
 
-import { SitesProvider } from "../../features/sites/contexts/SitesContext";
+import { SitesProvider } from "../../features/sites/contexts/SitesProvider";
 
 import Sidebar from "./Sidebar";
 import TopHeader from "./TopHeader";

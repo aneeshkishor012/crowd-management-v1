@@ -1,13 +1,12 @@
 
 import {
-  Bell,
   Moon,
   Sun,
   UserRound,
 } from "lucide-react";
 
 import SiteSelector from "../../features/sites/components/SiteSelector";
-import { useTheme } from "../../contexts/ThemeContext";
+import { useTheme } from "../../contexts/useTheme";
 import AlertNotificationCenter from "../../features/alerts/components/AlertNotificationCenter";
 
 export default function TopHeader() {
