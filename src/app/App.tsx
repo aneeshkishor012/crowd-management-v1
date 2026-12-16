@@ -8,6 +8,7 @@ import {
 import AppShell from "../components/layout/AppShell";
 import LoginPage from "../features/auth/LoginPage";
 import ProtectedRoute from "./ProtectedRoute";
+import { AlertsProvider } from "../features/alerts/contexts/AlertsProvider";
 
 // Load heavy protected pages only when their routes are requested.
 // This keeps the login route lightweight and avoids a blank screen
@@ -39,41 +40,43 @@ function RouteLoading({ label }: { label: string }) {
 
 export default function App() {
   return (
-    <Routes>
-      {/* Public route */}
-      <Route
-        path="/login"
-        element={<LoginPage />}
-      />
+    <AlertsProvider>
+      <Routes>
+        {/* Public route */}
+        <Route
+          path="/login"
+          element={<LoginPage />}
+        />
 
-      {/* All application pages require authentication */}
-      <Route element={<ProtectedRoute />}>
-        <Route element={<AppShell />}>
-          <Route
-            index
-            element={
-              <Suspense fallback={<RouteLoading label="Loading dashboard…" />}>
-                <OverviewPage />
-              </Suspense>
-            }
-          />
+        {/* All application pages require authentication */}
+        <Route element={<ProtectedRoute />}>
+          <Route element={<AppShell />}>
+            <Route
+              index
+              element={
+                <Suspense fallback={<RouteLoading label="Loading dashboard…" />}>
+                  <OverviewPage />
+                </Suspense>
+              }
+            />
 
-          <Route
-            path="crowd-entries"
-            element={
-              <Suspense fallback={<RouteLoading label="Loading crowd entries…" />}>
-                <CrowdEntriesPage />
-              </Suspense>
-            }
-          />
+            <Route
+              path="crowd-entries"
+              element={
+                <Suspense fallback={<RouteLoading label="Loading crowd entries…" />}>
+                  <CrowdEntriesPage />
+                </Suspense>
+              }
+            />
+          </Route>
         </Route>
-      </Route>
 
-      {/* Redirect unknown routes */}
-      <Route
-        path="*"
-        element={<Navigate to="/" replace />}
-      />
-    </Routes>
+        {/* Redirect unknown routes */}
+        <Route
+          path="*"
+          element={<Navigate to="/" replace />}
+        />
+      </Routes>
+    </AlertsProvider>
   );
 }
