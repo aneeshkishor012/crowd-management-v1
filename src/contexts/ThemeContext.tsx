@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { ThemeContext, type Theme } from "./themeContext";
+import { ThemeContext, type Theme } from "./theme-context";
 
 const THEME_STORAGE_KEY = "crowd-management-theme";
 

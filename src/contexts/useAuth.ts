@@ -1,6 +1,6 @@
 import { useContext } from "react";
 
-import { AuthContext, type AuthContextType } from "./authContext";
+import { AuthContext, type AuthContextType } from "./auth-context";
 
 /*
  * Shared authentication hook.

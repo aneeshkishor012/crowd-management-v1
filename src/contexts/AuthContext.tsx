@@ -15,7 +15,7 @@ import {
 } from "../features/auth/tokenStorage";
 import { setUnauthorizedHandler } from "../services/apiClient";
 
-import { AuthContext } from "./authContext";
+import { AuthContext } from "./auth-context";
 
 import type { LoginCredentials } from "../features/auth/types";
 

@@ -1,6 +1,6 @@
 import { useContext } from "react";
 
-import { ThemeContext, type ThemeContextType } from "./themeContext";
+import { ThemeContext, type ThemeContextType } from "./theme-context";
 
 /*
  * Shared hook for accessing theme settings.

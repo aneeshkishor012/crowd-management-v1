@@ -1,23 +1,31 @@
-import { StrictMode } from 'react'
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { HashRouter } from "react-router";
+
 import "@fontsource/ibm-plex-sans/400.css";
 import "@fontsource/ibm-plex-sans/500.css";
 import "@fontsource/ibm-plex-sans/600.css";
 
-import { createRoot } from 'react-dom/client'
-import './index.css'
-import App from './app/App.tsx'
-import { ThemeProvider } from './contexts/ThemeContext.tsx'
-import { BrowserRouter } from 'react-router'
-import { AuthProvider } from './contexts/AuthContext.tsx'
+import "./index.css";
 
-createRoot(document.getElementById('root')!).render(
+import App from "./app/App";
+import { AuthProvider } from "./contexts/AuthContext";
+import { ThemeProvider } from "./contexts/ThemeContext";
+
+const rootElement = document.getElementById("root");
+
+if (!rootElement) {
+  throw new Error('Root element "#root" was not found.');
+}
+
+createRoot(rootElement).render(
   <StrictMode>
     <ThemeProvider>
       <AuthProvider>
-        <BrowserRouter>
+        <HashRouter>
           <App />
-        </BrowserRouter>
+        </HashRouter>
       </AuthProvider>
     </ThemeProvider>
   </StrictMode>,
-)
+);
